@@ -17,6 +17,7 @@ let window = null;
 let panel = null;
 let split = 0.5;
 let rendererReady = false;
+let loadingFile = null;
 let pendingFile = app.isPackaged ? process.argv.slice(1).find(isPdf) : process.argv.slice(2).find(isPdf);
 
 function isPdf(arg) {
@@ -91,6 +92,7 @@ async function openFile(file) {
   const name = path.basename(file);
   try {
     const data = await fs.readFile(file);
+    loadingFile = path.resolve(file);
     window.webContents.send("load-pdf", { name, data });
   } catch {
     showOpenError(name);
@@ -101,8 +103,24 @@ function showOpenError(name) {
   dialog.showMessageBox(window, { type: "warning", message: `Could not open ${name}` });
 }
 
+// The folder of the last PDF that opened, kept between runs, is where Open… starts.
+const stateFile = () => path.join(app.getPath("userData"), "state.json");
+
+async function lastFolder() {
+  try {
+    const { folder } = JSON.parse(await fs.readFile(stateFile(), "utf8"));
+    if ((await fs.stat(folder)).isDirectory()) return folder;
+  } catch {}
+  return undefined;
+}
+
+function rememberFolder(file) {
+  fs.writeFile(stateFile(), JSON.stringify({ folder: path.dirname(file) })).catch(() => {});
+}
+
 async function chooseFile() {
   const result = await dialog.showOpenDialog(window, {
+    defaultPath: await lastFolder(),
     properties: ["openFile"],
     filters: [{ name: "PDF", extensions: ["pdf"] }],
   });
@@ -158,7 +176,10 @@ ipcMain.on("renderer-ready", () => {
   }
 });
 
-ipcMain.on("pdf-opened", (_event, name) => window?.setTitle(name));
+ipcMain.on("pdf-opened", (_event, name) => {
+  window?.setTitle(name);
+  if (loadingFile && path.basename(loadingFile) === name) rememberFolder(loadingFile);
+});
 ipcMain.on("pdf-failed", (_event, name) => showOpenError(name));
 
 // A clicked link: Lichess goes to the panel, any other web link to the default browser.

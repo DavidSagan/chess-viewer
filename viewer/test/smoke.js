@@ -151,6 +151,16 @@ async function main() {
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), path.basename(pdf));
     assert.ok(await page.locator(".page").count() > 0);
 
+    // Open… starts in the folder of the last PDF that opened, not that of the bad file
+    const startFolder = () => app.evaluate(async ({ dialog, Menu }) => {
+      let options;
+      dialog.showOpenDialog = async (_window, given) => { options = given; return { canceled: true, filePaths: [] }; };
+      Menu.getApplicationMenu().getMenuItemById("file-open").click();
+      for (let i = 0; i < 50 && !options; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      return options?.defaultPath;
+    });
+    assert.equal(await startFolder(), path.dirname(pdf));
+
     assert.deepEqual(errors.filter((e) => !e.includes("Invalid PDF")), []);
     console.log("Passed:", path.basename(pdf));
   } finally {
